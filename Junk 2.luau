@@ -1,4 +1,4 @@
---// Monster Hunt Auto Farm v50 (dari v49)
+--// Monster Hunt Auto Farm v51 (dari v50): tahan E skill 3 dipersingkat jadi 0.5 detik.
 --// Perubahan v50:
 --//  * Rute patroli baru 20 titik (bolak-balik 1 -> 20 -> 1).
 --//  * Tombol "Titik" di judul menu untuk memunculkan / menyembunyikan titik patroli.
@@ -23,7 +23,7 @@
 --// v46 (dari v45):
 --// Perubahan v46:
 --//  * Skill dipakai dengan benar: tombol 1 / 3 hanya MEMILIH skill, lalu skill dilepas dengan E.
---//      Skill 1: pilih (1) -> klik E sekali.   Skill 3: pilih (3) -> tahan E 2 dtk -> lepas.
+--//      Skill 1: pilih (1) -> klik E sekali.   Skill 3: pilih (3) -> tahan E 0.5 dtk -> lepas.
 --//    Selama menahan E, kamera tetap mengunci target & bot tetap mengikuti target.
 --//  * Perbaikan "linglung" saat mengejar / menghindar:
 --//      - mengejar monster yang bergerak tidak lagi dianggap tersangkut (tidak belok/lompat/pathfinding acak);
@@ -148,7 +148,7 @@ local DEFAULTS = {
     reach = 8,     -- jarak dianggap sampai di titik rute
     wptime = 30,   -- lewati titik rute bila tak tercapai selama ini (detik)
     giveup = 25,   -- batas waktu mengejar 1 target sebelum diabaikan (detik)
-    hold3 = 2,     -- lama tahan E untuk melepas skill 3 (detik)
+    hold3 = 0.5,   -- lama tahan E untuk melepas skill 3 (detik)
     sel = 0.15,    -- jeda setelah memilih skill (1/3) sebelum menekan E (detik)
     drift = 80,    -- v49: bot sendiri lebih jauh dari ini dari garis rute -> kembali ke rute (0 = nonaktif)
     nokill = 60,   -- v49: tidak membunuh monster selama ini (dtk) & di luar rute -> kembali ke rute (0 = nonaktif)
@@ -1645,28 +1645,46 @@ local function buildGui()
         return o
     end
 
+    local C = {
+        bg = Color3.fromRGB(20, 22, 30),
+        head = Color3.fromRGB(30, 34, 48),
+        card = Color3.fromRGB(33, 37, 52),
+        field = Color3.fromRGB(25, 28, 40),
+        line = Color3.fromRGB(60, 66, 94),
+        accent = Color3.fromRGB(88, 130, 255),
+        on = Color3.fromRGB(60, 200, 120),
+        off = Color3.fromRGB(72, 76, 96),
+        text = Color3.fromRGB(235, 237, 245),
+        dim = Color3.fromRGB(150, 156, 178),
+        red = Color3.fromRGB(215, 70, 80),
+        white = Color3.new(1, 1, 1),
+    }
+    local function round(o, r) mk("UICorner", { CornerRadius = UDim.new(0, r or 6) }, o) end
+
     gui = Instance.new("ScreenGui")
     gui.Name = "MonsterHuntV45"
     gui.ResetOnSpawn = false
     pcall(function() gui.Parent = (gethui and gethui()) or game:GetService("CoreGui") end)
     if not gui.Parent then gui.Parent = lp:WaitForChild("PlayerGui") end
 
-    local HEADER_H, BODY_H = 80, 330
+    local W, H, HEAD = 292, 470, 118
     local frame = mk("Frame", {
-        Size = UDim2.new(0, 250, 0, HEADER_H + BODY_H + 6), Position = UDim2.new(0, 20, 0, 80),
-        BackgroundColor3 = Color3.fromRGB(25, 25, 30), BorderSizePixel = 0, Active = true,
-        ClipsDescendants = true,
+        Size = UDim2.new(0, W, 0, H), Position = UDim2.new(0, 20, 0, 80),
+        BackgroundColor3 = C.bg, BorderSizePixel = 0, Active = true, ClipsDescendants = true,
     }, gui)
-    mk("UICorner", { CornerRadius = UDim.new(0, 8) }, frame)
+    round(frame, 10)
+    mk("UIStroke", { Color = C.line, Thickness = 1 }, frame)
 
+    ------------------------------------------------ header
     local title = mk("TextLabel", {
-        Size = UDim2.new(1, 0, 0, 26), BackgroundColor3 = Color3.fromRGB(45, 45, 55), BorderSizePixel = 0,
-        Text = "  Monster Hunt v50", TextColor3 = Color3.new(1, 1, 1),
+        Size = UDim2.new(1, 0, 0, 30), BackgroundColor3 = C.head, BorderSizePixel = 0,
+        Text = "  Monster Hunt  v51", TextColor3 = C.text,
         Font = Enum.Font.GothamBold, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left,
     }, frame)
-    mk("UICorner", { CornerRadius = UDim.new(0, 8) }, title)
+    round(title, 10)
+    mk("Frame", { Size = UDim2.new(1, 0, 0, 8), Position = UDim2.new(0, 0, 1, -8), BackgroundColor3 = C.head, BorderSizePixel = 0 }, title)
 
-    do
+    do -- geser menu lewat judul
         local dragging, dragStart, startPos
         table.insert(conns, title.InputBegan:Connect(function(i)
             if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
@@ -1686,255 +1704,341 @@ local function buildGui()
         end))
     end
 
-    local body = mk("ScrollingFrame", {
-        Size = UDim2.new(1, 0, 0, BODY_H), Position = UDim2.new(0, 0, 0, HEADER_H),
-        BackgroundTransparency = 1, BorderSizePixel = 0,
-        ScrollBarThickness = 5, ScrollBarImageColor3 = Color3.fromRGB(120, 120, 140),
-        ScrollingDirection = Enum.ScrollingDirection.Y, CanvasSize = UDim2.new(0, 0, 0, 600),
+    local function hdrBtn(x, w, txt, color)
+        local b = mk("TextButton", {
+            Size = UDim2.new(0, w, 0, 20), Position = UDim2.new(1, x, 0, 5),
+            BackgroundColor3 = color, BorderSizePixel = 0, Text = txt, TextColor3 = C.white,
+            Font = Enum.Font.GothamBold, TextSize = 12,
+        }, frame)
+        round(b, 5)
+        return b
+    end
+    local closeBtn = hdrBtn(-28, 22, "X", C.red)
+    local minBtn = hdrBtn(-54, 22, "-", Color3.fromRGB(86, 92, 118))
+    local routeBtn = hdrBtn(-120, 60, "", C.accent)
+    routeBtn.TextSize = 11
+
+    ------------------------------------------------ START + status
+    startBtn = mk("TextButton", {
+        Size = UDim2.new(1, -16, 0, 30), Position = UDim2.new(0, 8, 0, 36),
+        BackgroundColor3 = Color3.fromRGB(40, 150, 70), BorderSizePixel = 0, Text = "START",
+        TextColor3 = C.white, Font = Enum.Font.GothamBold, TextSize = 14,
     }, frame)
+    round(startBtn, 8)
 
-    local function label(y, txt, parent)
+    local function info(y, txt, color, size)
         return mk("TextLabel", {
-            Size = UDim2.new(1, -18, 0, 16), Position = UDim2.new(0, 6, 0, y), BackgroundTransparency = 1,
-            Text = txt, TextColor3 = Color3.fromRGB(220, 220, 220), Font = Enum.Font.Gotham, TextSize = 12,
-            TextXAlignment = Enum.TextXAlignment.Left,
-        }, parent or body)
+            Size = UDim2.new(1, -16, 0, 14), Position = UDim2.new(0, 8, 0, y), BackgroundTransparency = 1,
+            Text = txt, TextColor3 = color, Font = Enum.Font.Gotham, TextSize = size,
+            TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+        }, frame)
     end
-
-    local function button(y, txt, x, w, color, parent)
-        return mk("TextButton", {
-            Size = UDim2.new(0, w, 0, 24), Position = UDim2.new(0, x, 0, y),
-            BackgroundColor3 = color or Color3.fromRGB(60, 60, 75), BorderSizePixel = 0,
-            Text = txt, TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 12,
-        }, parent or body)
-    end
-
-    startBtn = button(30, "START", 6, 238, Color3.fromRGB(40, 150, 70), frame)
-    statusLabel = label(58, "Status: berhenti", frame)
-    statusLabel.Size = UDim2.new(1, -12, 0, 16)
-    hpLabel = label(2, "HP -")
-    posLabel = label(18, "Pos -")
+    statusLabel = info(70, "Status: berhenti", C.text, 12)
+    hpLabel = info(86, "HP -", C.dim, 11)
+    posLabel = info(100, "Pos -", C.dim, 11)
 
     startBtn.MouseButton1Click:Connect(function()
         for _, b in pairs(boxes) do pcall(function() b:ReleaseFocus() end) end
         setRunning(not running)
     end)
 
-    local ty = 38
-    -- v48: pilihan TARGET / HINDARI / ABAIKAN dipindah ke pop up menu
-    local ST_COLORS = {
-        [0] = Color3.fromRGB(70, 70, 80),
-        [1] = Color3.fromRGB(50, 90, 140),
-        [2] = Color3.fromRGB(160, 110, 30),
-    }
-    local openBtn = button(ty, "", 6, 232, Color3.fromRGB(90, 60, 130))
-    local function summary()
-        local nt, na = 0, 0
-        for _, m in ipairs(MOBS) do
-            if m.st == 1 then nt = nt + 1 elseif m.st == 2 then na = na + 1 end
+    ------------------------------------------------ tab
+    local content = mk("Frame", {
+        Size = UDim2.new(1, 0, 1, -HEAD), Position = UDim2.new(0, 0, 0, HEAD), BackgroundTransparency = 1,
+    }, frame)
+
+    local TABS = { "Fitur", "Monster", "Angka", "Sistem" }
+    local pages, tabBtns = {}, {}
+    local function showTab(n)
+        for i, p in ipairs(pages) do
+            p.Visible = (i == n)
+            tabBtns[i].BackgroundColor3 = (i == n) and C.accent or C.card
+            tabBtns[i].TextColor3 = (i == n) and C.white or C.dim
         end
-        openBtn.Text = string.format("Pilih monster  (Target %d | Hindari %d)  >", nt, na)
     end
-    summary()
-    ty = ty + 31
-
-    local POP_W = 300
-    local popup = mk("Frame", {
-        Size = UDim2.new(0, POP_W, 0, 34 + #MOBS * 30 + 8), Position = UDim2.new(0, 280, 0, 80),
-        BackgroundColor3 = Color3.fromRGB(25, 25, 30), BorderSizePixel = 0, Active = true,
-        Visible = false, ZIndex = 20,
-    }, gui)
-    mk("UICorner", { CornerRadius = UDim.new(0, 8) }, popup)
-    mk("UIStroke", { Color = Color3.fromRGB(110, 80, 160), Thickness = 1.5 }, popup)
-    local popTitle = mk("TextLabel", {
-        Size = UDim2.new(1, 0, 0, 26), BackgroundColor3 = Color3.fromRGB(60, 45, 85), BorderSizePixel = 0,
-        Text = "  Pilih Monster", TextColor3 = Color3.new(1, 1, 1), ZIndex = 21,
-        Font = Enum.Font.GothamBold, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left,
-    }, popup)
-    mk("UICorner", { CornerRadius = UDim.new(0, 8) }, popTitle)
-    local popClose = mk("TextButton", {
-        Size = UDim2.new(0, 22, 0, 20), Position = UDim2.new(1, -26, 0, 3),
-        BackgroundColor3 = Color3.fromRGB(190, 50, 50), BorderSizePixel = 0, ZIndex = 22,
-        Text = "X", TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 12,
-    }, popup)
-    mk("UICorner", { CornerRadius = UDim.new(0, 5) }, popClose)
-
-    -- pop up bisa digeser lewat judulnya
-    do
-        local dragging, dragStart, startPos
-        table.insert(conns, popTitle.InputBegan:Connect(function(i)
-            if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-                dragging, dragStart, startPos = true, i.Position, popup.Position
-            end
-        end))
-        table.insert(conns, UIS.InputChanged:Connect(function(i)
-            if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
-                local d = i.Position - dragStart
-                popup.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
-            end
-        end))
-        table.insert(conns, UIS.InputEnded:Connect(function(i)
-            if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-                dragging = false
-            end
-        end))
+    local tw = (W - 16 - 12) / 4
+    for i, name in ipairs(TABS) do
+        local b = mk("TextButton", {
+            Size = UDim2.new(0, tw, 0, 26), Position = UDim2.new(0, 8 + (i - 1) * (tw + 4), 0, 0),
+            BorderSizePixel = 0, Text = name, Font = Enum.Font.GothamBold, TextSize = 12,
+        }, content)
+        round(b, 6)
+        tabBtns[i] = b
+        pages[i] = mk("ScrollingFrame", {
+            Size = UDim2.new(1, -16, 1, -34), Position = UDim2.new(0, 8, 0, 32),
+            BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4,
+            ScrollBarImageColor3 = Color3.fromRGB(110, 116, 145),
+            ScrollingDirection = Enum.ScrollingDirection.Y, CanvasSize = UDim2.new(0, 0, 0, 400),
+            Visible = false,
+        }, content)
+        b.MouseButton1Click:Connect(function() showTab(i) end)
     end
 
-    local OPTS = { { 1, "TARGET" }, { 2, "HINDARI" }, { 0, "ABAIKAN" } }
-    for i, m in ipairs(MOBS) do
-        local y = 34 + (i - 1) * 30
+    local function section(page, y, text)
         mk("TextLabel", {
-            Size = UDim2.new(0, 118, 0, 24), Position = UDim2.new(0, 8, 0, y), BackgroundTransparency = 1,
-            Text = m.name, TextColor3 = Color3.fromRGB(230, 230, 230), ZIndex = 21,
-            Font = Enum.Font.Gotham, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left,
-            TextTruncate = Enum.TextTruncate.AtEnd,
-        }, popup)
-        local opts = {}
-        local function refresh()
-            for _, o in ipairs(opts) do
-                local on = (m.st == o.v)
-                o.b.BackgroundColor3 = on and ST_COLORS[o.v] or Color3.fromRGB(45, 45, 52)
-                o.b.TextColor3 = on and Color3.new(1, 1, 1) or Color3.fromRGB(140, 140, 150)
-            end
-        end
-        for k, o in ipairs(OPTS) do
-            local b = mk("TextButton", {
-                Size = UDim2.new(0, 54, 0, 24), Position = UDim2.new(0, 128 + (k - 1) * 56, 0, y),
-                BorderSizePixel = 0, Text = o[2], ZIndex = 22,
-                Font = Enum.Font.GothamBold, TextSize = 10,
-            }, popup)
-            mk("UICorner", { CornerRadius = UDim.new(0, 4) }, b)
-            table.insert(opts, { v = o[1], b = b })
-            b.MouseButton1Click:Connect(function()
-                m.st = o[1]
-                cache.t = 0
-                curTarget = nil
-                setHighlight(nil)
-                refresh()
-                summary()
-            end)
-        end
-        refresh()
+            Size = UDim2.new(1, -8, 0, 16), Position = UDim2.new(0, 2, 0, y), BackgroundTransparency = 1,
+            Text = string.upper(text), TextColor3 = C.accent, Font = Enum.Font.GothamBold, TextSize = 10,
+            TextXAlignment = Enum.TextXAlignment.Left,
+        }, page)
+        return y + 18
     end
 
-    openBtn.MouseButton1Click:Connect(function()
-        if not popup.Visible then
-            -- muncul di samping kanan menu utama
-            popup.Position = UDim2.new(frame.Position.X.Scale, frame.Position.X.Offset + 258,
-                frame.Position.Y.Scale, frame.Position.Y.Offset)
-        end
-        popup.Visible = not popup.Visible
-    end)
-    popClose.MouseButton1Click:Connect(function() popup.Visible = false end)
-
-    local function toggleBtn(text, key, onChange)
-        local b = button(ty, "", 6, 232)
+    -- baris saklar (toggle)
+    local function toggleRow(page, y, text, key, onChange)
+        local row = mk("TextButton", {
+            Size = UDim2.new(1, -8, 0, 28), Position = UDim2.new(0, 0, 0, y),
+            BackgroundColor3 = C.card, BorderSizePixel = 0, Text = "", AutoButtonColor = false,
+        }, page)
+        round(row, 6)
+        mk("TextLabel", {
+            Size = UDim2.new(1, -60, 1, 0), Position = UDim2.new(0, 10, 0, 0), BackgroundTransparency = 1,
+            Text = text, TextColor3 = C.text, Font = Enum.Font.Gotham, TextSize = 12,
+            TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+        }, row)
+        local track = mk("Frame", {
+            Size = UDim2.new(0, 34, 0, 16), Position = UDim2.new(1, -44, 0.5, -8), BorderSizePixel = 0,
+        }, row)
+        round(track, 8)
+        local knob = mk("Frame", {
+            Size = UDim2.new(0, 12, 0, 12), BackgroundColor3 = C.white, BorderSizePixel = 0,
+        }, track)
+        round(knob, 6)
         local function refresh()
-            b.Text = (T[key] and "[ON]  " or "[OFF] ") .. text
-            b.BackgroundColor3 = T[key] and Color3.fromRGB(50, 90, 140) or Color3.fromRGB(70, 70, 80)
+            track.BackgroundColor3 = T[key] and C.on or C.off
+            knob.Position = T[key] and UDim2.new(1, -14, 0.5, -6) or UDim2.new(0, 2, 0.5, -6)
         end
         refresh()
-        b.MouseButton1Click:Connect(function()
+        row.MouseButton1Click:Connect(function()
             T[key] = not T[key]
             cache.t = 0
             if onChange then onChange(T[key]) end
             refresh()
         end)
-        ty = ty + 27
         return refresh
     end
 
-    toggleBtn("Klik Q (senjata) saat mulai/respawn", "q")
-    toggleBtn("Skill 1 (tombol 1)", "s1")
-    toggleBtn("Skill 3 (tombol 3)", "s3")
-    toggleBtn("Basic attack (klik kiri)", "basic")
-    toggleBtn("Hindari monster HINDARI", "avoid")
-    toggleBtn("Batasi target dekat rute", "leash", function() curTarget = nil setHighlight(nil) end)
-    toggleBtn("Patroli bolak-balik", "pingpong")
-    toggleBtn("Kembali ke rute bila terlalu jauh", "ret", function(v) if not v then S.returning = false end end)
-    toggleBtn("Spam lompat saat kembali ke rute", "retjump")
-    toggleBtn("Mundur saat HP rendah", "retreat")
-    toggleBtn("Lepas tersangkut", "esc", function() resetEsc() end)
-    toggleBtn("Auto Respawn", "resp")
-    toggleBtn("Tandai monster hijau/kuning", "marks", function(v) if not v then MARK.clear() end end)
-    routeToggleRefresh = toggleBtn("Tampilkan titik rute", "route", function() drawRoute() if routeBtnRefresh then routeBtnRefresh() end end)
-
-    local nearBtn = button(ty, "Patroli dari titik terdekat", 6, 232, Color3.fromRGB(70, 100, 70))
-    nearBtn.MouseButton1Click:Connect(function()
-        S.needNearest = true
-    end)
-    ty = ty + 30
-
-    local modeBtn = button(ty, "Input: " .. MODE_NAMES[mode], 6, 112)
-    modeBtn.MouseButton1Click:Connect(function()
-        releaseAll()
-        mode = mode % 3 + 1
-        modeBtn.Text = "Input: " .. MODE_NAMES[mode]
-    end)
-    local srcBtn = button(ty, "HP: " .. SRC_NAMES[hpSrc], 126, 112)
-    srcBtn.MouseButton1Click:Connect(function()
-        hpSrc = hpSrc % 4 + 1
-        HPR.guiLabel, HPR.lastScan = nil, 0
-        srcBtn.Text = "HP: " .. SRC_NAMES[hpSrc]
-    end)
-    ty = ty + 30
-
-    local FIELDS = {
-        { "cd1", "Cooldown skill 1 (dtk)" }, { "cd3", "Cooldown skill 3 (dtk)" },
-        { "click", "Jeda klik kiri (dtk)" }, { "gap", "Jeda setelah skill" },
-        { "atk", "Jarak serang" }, { "range", "Jarak cari" },
-        { "leash", "Jarak maks dari rute" }, { "avoid", "Jarak hindari" },
-        { "hplow", "HP rendah (%)" }, { "hpok", "HP pulih (%)" },
-        { "tall", "Beda tinggi maks" }, { "wall", "Jarak tembok" },
-        { "stepup", "Tinggi lompat batu" }, { "esc", "Lepas tersangkut (dtk)" },
-        { "reach", "Jarak sampai titik" }, { "wptime", "Batas per titik (dtk)" },
-        { "giveup", "Batas kejar (dtk)" }, { "hold3", "Tahan E skill 3 (dtk)" },
-        { "sel", "Jeda pilih skill (dtk)" }, { "drift", "Maks jauh dari rute" },
-        { "nokill", "Batas tanpa kill (dtk)" },
-    }
-    for i, f in ipairs(FIELDS) do
-        local col = (i - 1) % 2
-        local x = 6 + col * 118
-        mk("TextLabel", {
-            Size = UDim2.new(0, 116, 0, 13), Position = UDim2.new(0, x, 0, ty), BackgroundTransparency = 1,
-            Text = f[2], TextColor3 = Color3.fromRGB(180, 180, 190), Font = Enum.Font.Gotham, TextSize = 10,
-            TextXAlignment = Enum.TextXAlignment.Left,
-        }, body)
-        local txt = tostring(DEFAULTS[f[1]])
-        if savedCfg and savedCfg.f and tonumber(savedCfg.f[f[1]]) then txt = tostring(savedCfg.f[f[1]]) end
-        boxes[f[1]] = mk("TextBox", {
-            Size = UDim2.new(0, 110, 0, 20), Position = UDim2.new(0, x, 0, ty + 13),
-            BackgroundColor3 = Color3.fromRGB(40, 40, 50), BorderSizePixel = 0,
-            Text = txt, TextColor3 = Color3.new(1, 1, 1),
-            Font = Enum.Font.Gotham, TextSize = 12, ClearTextOnFocus = false,
-        }, body)
-        if col == 1 then ty = ty + 36 end
+    local function actionBtn(page, y, text, color, h)
+        local b = mk("TextButton", {
+            Size = UDim2.new(1, -8, 0, h or 28), Position = UDim2.new(0, 0, 0, y),
+            BackgroundColor3 = color, BorderSizePixel = 0, Text = text, TextColor3 = C.white,
+            Font = Enum.Font.GothamBold, TextSize = 12,
+        }, page)
+        round(b, 6)
+        return b
     end
-    if #FIELDS % 2 == 1 then ty = ty + 36 end
-    body.CanvasSize = UDim2.new(0, 0, 0, ty + 8)
 
-    local closeBtn = mk("TextButton", {
-        Size = UDim2.new(0, 22, 0, 20), Position = UDim2.new(1, -26, 0, 3),
-        BackgroundColor3 = Color3.fromRGB(190, 50, 50), BorderSizePixel = 0,
-        Text = "X", TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 12,
-    }, frame)
-    mk("UICorner", { CornerRadius = UDim.new(0, 5) }, closeBtn)
-    local minBtn = mk("TextButton", {
-        Size = UDim2.new(0, 22, 0, 20), Position = UDim2.new(1, -52, 0, 3),
-        BackgroundColor3 = Color3.fromRGB(90, 90, 110), BorderSizePixel = 0,
-        Text = "-", TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 14,
-    }, frame)
-    mk("UICorner", { CornerRadius = UDim.new(0, 5) }, minBtn)
+    ------------------------------------------------ TAB 1: FITUR
+    do
+        local page, y = pages[1], 0
+        local function add(text, key, onChange)
+            local r = toggleRow(page, y, text, key, onChange)
+            y = y + 31
+            return r
+        end
+        y = section(page, y, "Serangan")
+        add("Klik Q (senjata) saat mulai/respawn", "q")
+        add("Skill 1 (tombol 1)", "s1")
+        add("Skill 3 (tombol 3)", "s3")
+        add("Basic attack (klik kiri)", "basic")
 
-    -- v50: tombol munculkan / sembunyikan titik patroli
-    local routeBtn = mk("TextButton", {
-        Size = UDim2.new(0, 52, 0, 20), Position = UDim2.new(1, -108, 0, 3),
-        BorderSizePixel = 0, TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 11,
-    }, frame)
-    mk("UICorner", { CornerRadius = UDim.new(0, 5) }, routeBtn)
+        y = section(page, y + 4, "Navigasi")
+        add("Hindari monster HINDARI", "avoid")
+        add("Batasi target dekat rute", "leash", function() curTarget = nil setHighlight(nil) end)
+        add("Patroli bolak-balik", "pingpong")
+        add("Kembali ke rute bila terlalu jauh", "ret", function(v) if not v then S.returning = false end end)
+        add("Spam lompat saat kembali ke rute", "retjump")
+
+        y = section(page, y + 4, "Bertahan")
+        add("Mundur saat HP rendah", "retreat")
+        add("Lepas tersangkut", "esc", function() resetEsc() end)
+        add("Auto Respawn", "resp")
+
+        y = section(page, y + 4, "Tampilan")
+        add("Tandai monster hijau/kuning", "marks", function(v) if not v then MARK.clear() end end)
+        routeToggleRefresh = add("Tampilkan titik rute", "route", function()
+            drawRoute()
+            if routeBtnRefresh then routeBtnRefresh() end
+        end)
+
+        y = y + 6
+        local nearBtn = actionBtn(page, y, "Patroli dari titik terdekat", Color3.fromRGB(60, 120, 90), 30)
+        nearBtn.MouseButton1Click:Connect(function() S.needNearest = true end)
+        y = y + 36
+        page.CanvasSize = UDim2.new(0, 0, 0, y)
+    end
+
+    ------------------------------------------------ TAB 2: MONSTER
+    do
+        local page = pages[2]
+        local sum = mk("TextLabel", {
+            Size = UDim2.new(1, -8, 0, 16), Position = UDim2.new(0, 2, 0, 0), BackgroundTransparency = 1,
+            Text = "", TextColor3 = C.dim, Font = Enum.Font.Gotham, TextSize = 11,
+            TextXAlignment = Enum.TextXAlignment.Left,
+        }, page)
+        local function summary()
+            local nt, na, ni = 0, 0, 0
+            for _, m in ipairs(MOBS) do
+                if m.st == 1 then nt = nt + 1 elseif m.st == 2 then na = na + 1 else ni = ni + 1 end
+            end
+            sum.Text = string.format("Target %d  |  Hindari %d  |  Abaikan %d", nt, na, ni)
+        end
+        summary()
+
+        local ST_COLORS = {
+            [0] = Color3.fromRGB(85, 88, 105),
+            [1] = Color3.fromRGB(50, 130, 215),
+            [2] = Color3.fromRGB(205, 140, 35),
+        }
+        local OPTS = { { 1, "TARGET" }, { 2, "HINDARI" }, { 0, "ABAIKAN" } }
+        local y = 22
+        for _, m in ipairs(MOBS) do
+            local card = mk("Frame", {
+                Size = UDim2.new(1, -8, 0, 58), Position = UDim2.new(0, 0, 0, y),
+                BackgroundColor3 = C.card, BorderSizePixel = 0,
+            }, page)
+            round(card, 8)
+            mk("TextLabel", {
+                Size = UDim2.new(1, -20, 0, 20), Position = UDim2.new(0, 10, 0, 4), BackgroundTransparency = 1,
+                Text = m.name, TextColor3 = C.text, Font = Enum.Font.GothamBold, TextSize = 12,
+                TextXAlignment = Enum.TextXAlignment.Left,
+            }, card)
+            local seg = mk("Frame", {
+                Size = UDim2.new(1, -14, 0, 24), Position = UDim2.new(0, 7, 0, 27), BackgroundTransparency = 1,
+            }, card)
+            mk("UIListLayout", {
+                FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 4),
+                SortOrder = Enum.SortOrder.LayoutOrder,
+            }, seg)
+            local opts = {}
+            local function refresh()
+                for _, o in ipairs(opts) do
+                    local on = (m.st == o.v)
+                    o.b.BackgroundColor3 = on and ST_COLORS[o.v] or C.field
+                    o.b.TextColor3 = on and C.white or C.dim
+                end
+            end
+            for k, o in ipairs(OPTS) do
+                local b = mk("TextButton", {
+                    Size = UDim2.new(1 / 3, -3, 1, 0), BorderSizePixel = 0, Text = o[2], LayoutOrder = k,
+                    Font = Enum.Font.GothamBold, TextSize = 10,
+                }, seg)
+                round(b, 5)
+                table.insert(opts, { v = o[1], b = b })
+                b.MouseButton1Click:Connect(function()
+                    m.st = o[1]
+                    cache.t = 0
+                    curTarget = nil
+                    setHighlight(nil)
+                    refresh()
+                    summary()
+                end)
+            end
+            refresh()
+            y = y + 64
+        end
+        mk("TextLabel", {
+            Size = UDim2.new(1, -8, 0, 30), Position = UDim2.new(0, 2, 0, y), BackgroundTransparency = 1,
+            Text = "Hijau = target, kuning = hindari (sorotan di layar)", TextColor3 = C.dim,
+            Font = Enum.Font.Gotham, TextSize = 10, TextWrapped = true,
+            TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
+        }, page)
+        page.CanvasSize = UDim2.new(0, 0, 0, y + 34)
+    end
+
+    ------------------------------------------------ TAB 3: ANGKA
+    do
+        local page, y = pages[3], 0
+        local function grid(list)
+            for i, f in ipairs(list) do
+                local col = (i - 1) % 2
+                local px = UDim2.new(col * 0.5, 2 + col * 2, 0, 0)
+                mk("TextLabel", {
+                    Size = UDim2.new(0.5, -8, 0, 13), Position = UDim2.new(col * 0.5, 2 + col * 2, 0, y),
+                    BackgroundTransparency = 1, Text = f[2], TextColor3 = C.dim, Font = Enum.Font.Gotham,
+                    TextSize = 10, TextXAlignment = Enum.TextXAlignment.Left,
+                    TextTruncate = Enum.TextTruncate.AtEnd,
+                }, page)
+                local txt = tostring(DEFAULTS[f[1]])
+                if savedCfg and savedCfg.f and tonumber(savedCfg.f[f[1]]) then txt = tostring(savedCfg.f[f[1]]) end
+                local box = mk("TextBox", {
+                    Size = UDim2.new(0.5, -8, 0, 22), Position = UDim2.new(col * 0.5, 2 + col * 2, 0, y + 14),
+                    BackgroundColor3 = C.field, BorderSizePixel = 0, Text = txt, TextColor3 = C.text,
+                    Font = Enum.Font.GothamBold, TextSize = 12, ClearTextOnFocus = false,
+                }, page)
+                round(box, 5)
+                mk("UIStroke", { Color = C.line, Thickness = 1 }, box)
+                boxes[f[1]] = box
+                if col == 1 then y = y + 40 end
+            end
+            if #list % 2 == 1 then y = y + 40 end
+        end
+
+        y = section(page, y, "Skill & serangan")
+        grid({
+            { "cd1", "Cooldown skill 1 (dtk)" }, { "cd3", "Cooldown skill 3 (dtk)" },
+            { "hold3", "Tahan E skill 3 (dtk)" }, { "sel", "Jeda pilih skill (dtk)" },
+            { "click", "Jeda klik kiri (dtk)" }, { "gap", "Jeda setelah skill" },
+        })
+        y = section(page, y + 2, "Jarak")
+        grid({
+            { "atk", "Jarak serang" }, { "range", "Jarak cari" },
+            { "leash", "Jarak maks dari rute" }, { "avoid", "Jarak hindari" },
+            { "tall", "Beda tinggi maks" }, { "wall", "Jarak tembok" },
+        })
+        y = section(page, y + 2, "HP")
+        grid({
+            { "hplow", "HP rendah (%)" }, { "hpok", "HP pulih (%)" },
+        })
+        y = section(page, y + 2, "Rute & gerak")
+        grid({
+            { "reach", "Jarak sampai titik" }, { "wptime", "Batas per titik (dtk)" },
+            { "drift", "Maks jauh dari rute" }, { "nokill", "Batas tanpa kill (dtk)" },
+            { "giveup", "Batas kejar (dtk)" }, { "esc", "Lepas tersangkut (dtk)" },
+            { "stepup", "Tinggi lompat batu" },
+        })
+        page.CanvasSize = UDim2.new(0, 0, 0, y + 6)
+    end
+
+    ------------------------------------------------ TAB 4: SISTEM
+    do
+        local page, y = pages[4], 0
+        local function note(txt, h)
+            mk("TextLabel", {
+                Size = UDim2.new(1, -8, 0, h), Position = UDim2.new(0, 2, 0, y), BackgroundTransparency = 1,
+                Text = txt, TextColor3 = C.dim, Font = Enum.Font.Gotham, TextSize = 10, TextWrapped = true,
+                TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
+            }, page)
+            y = y + h + 8
+        end
+        y = section(page, y, "Mode input")
+        local modeBtn = actionBtn(page, y, "Input: " .. MODE_NAMES[mode], C.card, 30)
+        y = y + 34
+        note("VIM = bawaan. KEYPRESS = pakai keypress executor. MOVETO = gerak langsung lewat Humanoid. Ketuk untuk ganti.", 40)
+        modeBtn.MouseButton1Click:Connect(function()
+            releaseAll()
+            mode = mode % 3 + 1
+            modeBtn.Text = "Input: " .. MODE_NAMES[mode]
+        end)
+
+        y = section(page, y + 2, "Sumber HP")
+        local srcBtn = actionBtn(page, y, "HP: " .. SRC_NAMES[hpSrc], C.card, 30)
+        y = y + 34
+        note("AUTO mencoba teks di layar, lalu atribut, lalu Humanoid. Ganti bila HP tidak terbaca. Ketuk untuk ganti.", 40)
+        srcBtn.MouseButton1Click:Connect(function()
+            hpSrc = hpSrc % 4 + 1
+            HPR.guiLabel, HPR.lastScan = nil, 0
+            srcBtn.Text = "HP: " .. SRC_NAMES[hpSrc]
+        end)
+
+        y = section(page, y + 2, "Tentang")
+        note("Tombol X di judul = berhenti total (tidak ikut jalan lagi setelah pindah server). Tombol Titik = tampil/sembunyi titik patroli.", 52)
+        page.CanvasSize = UDim2.new(0, 0, 0, y + 4)
+    end
+
+    ------------------------------------------------ tombol header
     routeBtnRefresh = function()
         routeBtn.Text = T.route and "Titik ON" or "Titik OFF"
-        routeBtn.BackgroundColor3 = T.route and Color3.fromRGB(40, 120, 200) or Color3.fromRGB(90, 90, 110)
+        routeBtn.BackgroundColor3 = T.route and C.accent or Color3.fromRGB(86, 92, 118)
     end
     routeBtnRefresh()
     routeBtn.MouseButton1Click:Connect(function()
@@ -1947,8 +2051,8 @@ local function buildGui()
     local minimized = false
     minBtn.MouseButton1Click:Connect(function()
         minimized = not minimized
-        body.Visible = not minimized
-        frame.Size = minimized and UDim2.new(0, 250, 0, HEADER_H) or UDim2.new(0, 250, 0, HEADER_H + BODY_H + 6)
+        content.Visible = not minimized
+        frame.Size = UDim2.new(0, W, 0, minimized and HEAD or H)
         minBtn.Text = minimized and "+" or "-"
     end)
 
@@ -1957,6 +2061,8 @@ local function buildGui()
         if env.MH45_CLEANUP then env.MH45_CLEANUP() end
         env.MH45_SRC = nil
     end)
+
+    showTab(1)
 end
 
 env.MH45_CLEANUP = function()
